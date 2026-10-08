@@ -1,0 +1,83 @@
+{
+  "title": "Container Vulnerability Trends",
+  "uid": "vuln-trends",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": { "from": "now-7d", "to": "now" },
+  "templating": {
+    "list": [
+      {
+        "name": "image",
+        "label": "Image",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "definition": "label_values(vuln_scanner_vulnerabilities, image)",
+        "query": { "query": "label_values(vuln_scanner_vulnerabilities, image)", "refId": "image" },
+        "includeAll": true,
+        "multi": true,
+        "refresh": 2,
+        "current": { "selected": true, "text": "All", "value": "$__all" }
+      },
+      {
+        "name": "severity",
+        "label": "Severity",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "definition": "label_values(vuln_scanner_vulnerabilities, severity)",
+        "query": { "query": "label_values(vuln_scanner_vulnerabilities, severity)", "refId": "severity" },
+        "includeAll": true,
+        "multi": true,
+        "refresh": 2,
+        "current": { "selected": true, "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Pending vulnerabilities",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum(vuln_scanner_vulnerabilities{image=~\"$image\",severity=~\"$severity\"})" }]
+    },
+    {
+      "id": 2, "type": "stat", "title": "Resolved (cumulative)",
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum(vuln_scanner_resolved_total{image=~\"$image\"})" }]
+    },
+    {
+      "id": 3, "type": "stat", "title": "Detected (cumulative)",
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum(vuln_scanner_found_total{image=~\"$image\"})" }]
+    },
+    {
+      "id": 4, "type": "stat", "title": "Images failing the gate",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "count(vuln_scanner_gate_passed{image=~\"$image\"} == 0) or vector(0)" }]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Pending vulnerabilities by severity",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "legendFormat": "{{severity}}", "expr": "sum by (severity) (vuln_scanner_vulnerabilities{image=~\"$image\",severity=~\"$severity\"})" }]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Detected vs resolved (cumulative)",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "legendFormat": "detected", "expr": "sum(vuln_scanner_found_total{image=~\"$image\"})" },
+        { "refId": "B", "legendFormat": "resolved", "expr": "sum(vuln_scanner_resolved_total{image=~\"$image\"})" }
+      ]
+    },
+    {
+      "id": 7, "type": "table", "title": "Pending by image",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "instant": true, "format": "table", "expr": "vuln_scanner_vulnerabilities{image=~\"$image\",severity=~\"$severity\"} > 0" }]
+    }
+  ]
+}

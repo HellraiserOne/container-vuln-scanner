@@ -1,0 +1,108 @@
+name: container-scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Image to scan (blank = build examples/vulnerable-app)"
+        required: false
+      threshold:
+        description: "Fail at or above this severity"
+        default: "HIGH"
+  schedule:
+    - cron: "30 3 * * *" # 09:00 IST daily: rescan + digest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scan-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SCAN_SEVERITY_THRESHOLD: ${{ github.event.inputs.threshold || vars.SCAN_SEVERITY_THRESHOLD || 'HIGH' }}
+  SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+  SLACK_WEBHOOK_CRITICAL: ${{ secrets.SLACK_WEBHOOK_CRITICAL }}
+  TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+  TRIVY_CACHE_DIR: .trivy-cache
+
+jobs:
+  scan:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Restore scan history and Trivy DB cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            reports/history.json
+            .trivy-cache
+          key: scan-state-${{ github.run_id }}
+          restore-keys: scan-state-
+
+      - name: Install dependencies and Trivy
+        run: |
+          pip install -r requirements.txt
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+
+      - name: Build sample image
+        if: ${{ github.event.inputs.image == '' }}
+        run: docker build -t sample-app:ci examples/vulnerable-app
+
+      - name: Scan image (fails the build on policy violation)
+        run: python -m scanner.scan --image "${{ github.event.inputs.image || 'sample-app:ci' }}"
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-reports
+          path: reports/
+          retention-days: 14 # short retention keeps storage cost down
+
+  maintenance:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Restore scan history and Trivy DB cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            reports/history.json
+            .trivy-cache
+          key: scan-state-${{ github.run_id }}
+          restore-keys: scan-state-
+      - name: Install dependencies and Trivy
+        run: |
+          pip install -r requirements.txt
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+      - name: Rescan stale images
+        run: python -m scanner.rescan --older-than-hours 24
+      - name: Daily digest
+        run: python -m scanner.digest --period daily
+      - name: Weekly digest (Mondays)
+        run: |
+          if [ "$(date -u +%u)" = "1" ]; then python -m scanner.digest --period weekly; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scan-reports
+          path: reports/
+          retention-days: 14

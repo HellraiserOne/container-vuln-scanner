@@ -1,0 +1,11 @@
+# Approved vulnerability exceptions.
+# Every exception needs a reason and an expiry date; expired entries stop applying
+# automatically so accepted risk is always re-reviewed.
+exceptions: []
+# Example:
+# exceptions:
+#   - id: CVE-2024-12345
+#     reason: Not reachable - library used only at build time
+#     approved_by: security-team
+#     expires: 2026-12-31
+#     images: ["myapp:*"]     # optional fnmatch patterns, default all images

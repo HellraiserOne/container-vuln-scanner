@@ -1,0 +1,46 @@
+# Local dashboard stack: exporter -> Prometheus -> Grafana.
+# Runs on your own machine, so it costs nothing in AWS.
+# Start from the repo root:  docker compose -f dashboard/docker-compose.yml up -d
+services:
+  exporter:
+    image: python:3.12-slim
+    working_dir: /app
+    command: python -m scanner.exporter
+    environment:
+      HISTORY_FILE: /app/reports/history.json
+    volumes:
+      - ../scanner:/app/scanner:ro
+      - ../reports:/app/reports:ro
+    ports: ["9102:9102"]
+    mem_limit: 64m
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prom-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=90d
+    ports: ["9090:9090"]
+    mem_limit: 256m
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana-oss:latest
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - graf-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    mem_limit: 256m
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+volumes:
+  prom-data:
+  graf-data:

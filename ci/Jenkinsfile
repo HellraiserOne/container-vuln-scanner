@@ -1,0 +1,38 @@
+// Declarative pipeline: builds an image, scans it, blocks the build on policy failure.
+// Required Jenkins credentials (Secret text): slack-webhook (optional), teams-webhook (optional).
+pipeline {
+  agent any
+
+  parameters {
+    string(name: 'IMAGE', defaultValue: 'myapp:latest', description: 'Image to build and scan')
+    choice(name: 'SCAN_SEVERITY_THRESHOLD', choices: ['HIGH', 'CRITICAL', 'MEDIUM', 'LOW'], description: 'Fail at or above this severity')
+    booleanParam(name: 'BUILD_IMAGE', defaultValue: false, description: 'Build ./Dockerfile before scanning')
+  }
+
+  environment {
+    SCAN_SEVERITY_THRESHOLD = "${params.SCAN_SEVERITY_THRESHOLD}"
+    IMAGE = "${params.IMAGE}"
+    TRIVY_CACHE_DIR = "${env.WORKSPACE}/.trivy-cache"
+    SLACK_WEBHOOK_URL = credentials('slack-webhook')
+  }
+
+  options { timeout(time: 30, unit: 'MINUTES') }
+
+  stages {
+    stage('Build') {
+      when { expression { params.BUILD_IMAGE } }
+      steps { sh 'docker build -t "$IMAGE" .' }
+    }
+    stage('Vulnerability scan') {
+      steps { sh 'chmod +x ci/scan.sh && ci/scan.sh' }
+    }
+    stage('Push') {
+      when { expression { currentBuild.currentResult == 'SUCCESS' } }
+      steps { echo "Gate passed - safe to push ${env.IMAGE}" }
+    }
+  }
+
+  post {
+    always { archiveArtifacts artifacts: 'reports/**', allowEmptyArchive: true }
+  }
+}
